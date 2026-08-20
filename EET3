@@ -1,0 +1,59 @@
+#include <Wire.h>
+#include "MAX30105.h"
+#include "heartRate.h" // Algoritmo de detección de latidos de la librería
+MAX30105 particleSensor;
+const byte RATE_SIZE = 4; // Promedio de lecturas para estabilizar la medición
+byte rates[RATE_SIZE];
+byte rateSpot = 0;
+long lastBeat = 0; // Guardar tiempo entre latidos
+float beatsPerMinute;
+int beatAvg;
+void setup() {
+Serial.begin(115200);
+Serial.println("Inicializando sensor MAX3010x...");
+
+// Inicialización I2C a 400kHz (I2C_SPEED_FAST)
+if (!particleSensor.begin(Wire, I2C_SPEED_FAST)) {
+Serial.println("No se encontró el sensor MAX3010x. Revisa el cableado.");
+while (1);
+}
+
+// Configuración por defecto del sensor
+particleSensor.setup();
+particleSensor.setPulseAmplitudeRed(0x0A); // Ajustar el LED Rojo
+particleSensor.setPulseAmplitudeGreen(0); // Apagar LED Verde (si aplica)
+}
+void loop() {
+long irValue = particleSensor.getIR(); // Lectura infrarroja para detectar dedo
+
+// checkForBeat verifica si ocurrió un pulso basado en la señal infrarroja
+if (checkForBeat(irValue) == true) {
+long delta = millis() - lastBeat;
+lastBeat = millis();
+beatsPerMinute = 60 / (delta / 1000.0);
+
+if (beatsPerMinute < 255 && beatsPerMinute > 20) {
+rates[rateSpot++] = (byte)beatsPerMinute; // Guardar lectura
+rateSpot %= RATE_SIZE; // Reiniciar índice circular
+
+// Calcular promedio móvil
+beatAvg = 0;
+for (byte x = 0; x < RATE_SIZE; x++) {
+beatAvg += rates[x];
+}
+beatAvg /= RATE_SIZE;
+}
+}
+// Imprimir en consola los datos en tiempo real
+Serial.print("IR Raw: ");
+Serial.print(irValue);
+Serial.print(" | BPM actual: ");
+Serial.print(beatsPerMinute);
+Serial.print(" | BPM Promedio: ");
+Serial.println(beatAvg);
+
+// Si no se detecta presencia del dedo
+if (irValue < 50000) {
+Serial.println("Coloque el dedo suavemente sobre el sensor...");
+}
+}
